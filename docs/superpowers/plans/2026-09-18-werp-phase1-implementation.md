@@ -6,7 +6,7 @@
 
 **Architecture:** Monorepo with three packages: `shared/` (Pydantic schemas + contracts), `services/ai/` (extraction, classification, query via Claude Haiku), `services/backend/` (WhatsApp webhook, pipeline, Supabase DB). Services communicate via sync HTTP/REST.
 
-**Tech Stack:** Python 3.12, FastAPI, SQLAlchemy 2.0 async, Pydantic v2, httpx, anthropic SDK, pytesseract, pydantic-settings, pytest, testcontainers, respx
+**Tech Stack:** Python 3.12, FastAPI, SQLAlchemy 2.0 async, Pydantic v2, httpx, google-generativeai SDK, pytesseract, pydantic-settings, pytest, testcontainers, respx
 
 **Spec:** `docs/superpowers/specs/2026-09-18-werp-architecture-design.md`
 
@@ -182,8 +182,8 @@ STORAGE_ACCESS_KEY=minioadmin
 STORAGE_SECRET_KEY=minioadmin
 STORAGE_REGION=ap-south-1
 ENCRYPTION_MASTER_KEY=0000000000000000000000000000000000000000000000000000000000000000
-ANTHROPIC_API_KEY=sk-ant-change-me
-ANTHROPIC_MODEL=claude-haiku-4-5-20251001
+GEMINI_API_KEY=change-me
+GEMINI_MODEL=gemini-1.5-flash
 WHATSAPP_VERIFY_TOKEN=change-me
 WHATSAPP_ACCESS_TOKEN=change-me
 WHATSAPP_PHONE_NUMBER_ID=change-me
@@ -594,7 +594,7 @@ dependencies = [
     "werp-shared @ ../../../shared",
     "fastapi>=0.111",
     "uvicorn[standard]>=0.29",
-    "anthropic>=0.28",
+    "google-generativeai>=0.8",
     "pytesseract>=0.3.10",
     "Pillow>=10.0",
     "pydantic-settings>=2.0",
@@ -616,9 +616,9 @@ from werp_shared.config import SharedSettings
 
 
 class AIServiceSettings(SharedSettings):
-    anthropic_api_key: str
-    anthropic_model: str = "claude-haiku-4-5-20251001"
-    anthropic_max_tokens: int = 2048
+    gemini_api_key: str
+    gemini_model: str = "gemini-1.5-flash"
+    gemini_max_tokens: int = 2048
     templates_enabled: bool = False
     training_data_logging: bool = True
     port: int = 8001
@@ -771,9 +771,10 @@ pytest services/ai/tests/unit/test_extraction.py -v
 - [ ] **Step 5: Write services/ai/src/ai_service/extraction.py**
 
 ```python
+import base64
 import json
 import logging
-from anthropic import AsyncAnthropic
+import google.generativeai as genai
 from fastapi import APIRouter
 from werp_shared.contracts import ExtractionRequest, ExtractionResult, ExtractionError
 from werp_shared.schemas.invoice import Invoice
@@ -783,14 +784,15 @@ from ai_service.ocr import detect_software_hint
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-_client: AsyncAnthropic | None = None
+_model: genai.GenerativeModel | None = None
 
 
-def get_anthropic() -> AsyncAnthropic:
-    global _client
-    if _client is None:
-        _client = AsyncAnthropic(api_key=settings.anthropic_api_key)
-    return _client
+def get_gemini() -> genai.GenerativeModel:
+    global _model
+    if _model is None:
+        genai.configure(api_key=settings.gemini_api_key)
+        _model = genai.GenerativeModel(settings.gemini_model)
+    return _model
 
 
 SYSTEM_PROMPT = """You are a GST invoice data extraction engine for Indian businesses.
@@ -813,29 +815,29 @@ async def extract_invoice(req: ExtractionRequest) -> ExtractionResult | Extracti
 
     software_hint = req.software_hint or detect_software_hint(req.ocr_text)
 
-    content: list = []
+    parts: list = [SYSTEM_PROMPT]
     if req.image_b64:
-        content.append({
-            "type": "image",
-            "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_b64},
+        parts.append({
+            "mime_type": "image/jpeg",
+            "data": base64.b64decode(req.image_b64),
         })
-    content.append({
-        "type": "text",
-        "text": f"Extract all fields from this GST invoice.\n\nOCR text:\n---\n{req.ocr_text}\n---",
-    })
+    parts.append(
+        f"Extract all fields from this GST invoice.\n\nOCR text:\n---\n{req.ocr_text}\n---"
+    )
 
     try:
-        response = await get_anthropic().messages.create(
-            model=settings.anthropic_model,
-            max_tokens=settings.anthropic_max_tokens,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": content}],
+        response = await get_gemini().generate_content_async(
+            parts,
+            generation_config={"max_output_tokens": settings.gemini_max_tokens},
         )
     except Exception as e:
-        logger.error("Anthropic API error: %s", e)
+        logger.error("Gemini API error: %s", e)
         return ExtractionError(code="AI_UNAVAILABLE", message=str(e))
 
-    raw_text = response.content[0].text.strip()
+    raw_text = response.text.strip()
+    if raw_text.startswith("```"):
+        raw_text = raw_text.split("```")[1].lstrip("json").strip()
+
     try:
         raw = json.loads(raw_text)
     except json.JSONDecodeError:
@@ -935,12 +937,12 @@ MOCK_AI_RESPONSE = {
 @pytest.mark.asyncio
 async def test_extract_returns_result_on_success():
     mock_message = MagicMock()
-    mock_message.content = [MagicMock(text=json.dumps(MOCK_AI_RESPONSE))]
+    mock_message.text = json.dumps(MOCK_AI_RESPONSE)
 
-    with patch("ai_service.extraction.get_anthropic") as mock_get:
-        mock_client = AsyncMock()
-        mock_client.messages.create = AsyncMock(return_value=mock_message)
-        mock_get.return_value = mock_client
+    with patch("ai_service.extraction.get_gemini") as mock_get:
+        mock_model = MagicMock()
+        mock_model.generate_content_async = AsyncMock(return_value=mock_message)
+        mock_get.return_value = mock_model
 
         from ai_service.main import app
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -1058,11 +1060,10 @@ pytest services/ai/tests/unit/test_classify.py -v
 
 ```python
 import logging
-from anthropic import AsyncAnthropic
 from fastapi import APIRouter
 from werp_shared.contracts import ClassifyRequest, ClassifyResult
 from ai_service.config import settings
-from ai_service.extraction import get_anthropic
+from ai_service.extraction import get_gemini
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -1127,16 +1128,15 @@ async def classify_intent(req: ClassifyRequest) -> ClassifyResult:
     if rule_result.confidence >= 0.85:
         return rule_result
 
-    # Fall back to Haiku for ambiguous/multilingual messages
+    # Fall back to Gemini for ambiguous/multilingual messages
     import json
     prompt = CLASSIFY_PROMPT.format(message=req.message_text, has_image=req.has_image)
     try:
-        response = await get_anthropic().messages.create(
-            model=settings.anthropic_model,
-            max_tokens=100,
-            messages=[{"role": "user", "content": prompt}],
+        response = await get_gemini().generate_content_async(
+            prompt,
+            generation_config={"max_output_tokens": 100},
         )
-        data = json.loads(response.content[0].text.strip())
+        data = json.loads(response.text.strip())
         return ClassifyResult(
             intent=data.get("intent", "UNKNOWN"),
             command=data.get("command"),
@@ -1205,7 +1205,7 @@ import logging
 from fastapi import APIRouter
 from werp_shared.contracts import QueryRequest, QueryResult
 from ai_service.config import settings
-from ai_service.extraction import get_anthropic
+from ai_service.extraction import get_gemini
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -1298,12 +1298,11 @@ async def handle_query(req: QueryRequest) -> QueryResult:
     # Fall back to AI SQL generation
     prompt = SQL_PROMPT.format(message=req.message_text)
     try:
-        response = await get_anthropic().messages.create(
-            model=settings.anthropic_model,
-            max_tokens=300,
-            messages=[{"role": "user", "content": prompt}],
+        response = await get_gemini().generate_content_async(
+            prompt,
+            generation_config={"max_output_tokens": 300},
         )
-        data = json.loads(response.content[0].text.strip())
+        data = json.loads(response.text.strip())
         sql = data.get("sql", "")
         if not validate_sql_safety(sql):
             return QueryResult(

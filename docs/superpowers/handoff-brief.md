@@ -40,7 +40,7 @@ These were made deliberately. If something looks wrong, check the spec before ch
 
 | Decision | What | Why |
 |---|---|---|
-| AI model | `claude-haiku-4-5-20251001` | Cost — ~₹0.40/invoice vs ₹8,000/month on Sonnet |
+| AI model | `gemini-1.5-flash` | Cost — cheaper than Haiku; user has existing Gemini API key |
 | Service communication | Sync HTTP/REST | MVP simplicity — async queue added at scale |
 | Templates | `TEMPLATES_ENABLED=false` in Phase 1 | Not enough data yet — collect first, build later |
 | Training logs | Always write to `extraction_logs` | Needed for future model fine-tuning |
@@ -56,7 +56,7 @@ These were made deliberately. If something looks wrong, check the spec before ch
 ## Tech stack
 
 - Python 3.12, FastAPI, SQLAlchemy 2.0 async, Pydantic v2
-- `anthropic` SDK, `pytesseract`, `Pillow`, `httpx`, `pydantic-settings`
+- `google-generativeai` SDK, `pytesseract`, `Pillow`, `httpx`, `pydantic-settings`
 - `redis[asyncio]`, `asyncpg`, `boto3`
 - Tests: `pytest`, `pytest-asyncio`, `respx`, `testcontainers[postgres]`, `fakeredis`
 
@@ -132,7 +132,7 @@ os.environ.setdefault("STORAGE_SECRET_KEY", "minioadmin")
 import os
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost/test")
 os.environ.setdefault("ENCRYPTION_MASTER_KEY", "0" * 64)
-os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-real")
+os.environ.setdefault("GEMINI_API_KEY", "test-key-not-real")
 os.environ.setdefault("STORAGE_ACCESS_KEY", "minioadmin")
 os.environ.setdefault("STORAGE_SECRET_KEY", "minioadmin")
 ```
@@ -146,7 +146,7 @@ os.environ.setdefault("WHATSAPP_VERIFY_TOKEN", "test-token")
 os.environ.setdefault("WHATSAPP_ACCESS_TOKEN", "test-access")
 os.environ.setdefault("WHATSAPP_PHONE_NUMBER_ID", "test-phone-id")
 os.environ.setdefault("WHATSAPP_WEBHOOK_SECRET", "test-secret")
-os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-real")
+os.environ.setdefault("GEMINI_API_KEY", "test-key-not-real")
 os.environ.setdefault("STORAGE_ACCESS_KEY", "minioadmin")
 os.environ.setdefault("STORAGE_SECRET_KEY", "minioadmin")
 ```
@@ -224,14 +224,14 @@ The code never has Supabase-specific code — it uses standard PostgreSQL (`asyn
 | Supabase Storage | `MagicMock` (unit) / MinIO docker-compose (manual) | No for unit tests |
 | Upstash Redis | `fakeredis` (in-memory) | No |
 | Meta WhatsApp API | `respx` HTTP mock | No |
-| Anthropic Claude API | `respx` HTTP mock (unit/integration) | No |
-| Anthropic Claude API | Real key via `ANTHROPIC_API_KEY` (ai tests only) | No |
+| Google Gemini API | `MagicMock` + `AsyncMock` (unit/integration) | No |
+| Google Gemini API | Real key via `GEMINI_API_KEY` (ai tests only) | No |
 
 **Unit tests need nothing running.** `make test` works on any machine with Python + Docker for testcontainers.
 
 **Integration tests need Docker** (testcontainers starts PostgreSQL automatically).
 
-**AI tests need `ANTHROPIC_API_KEY`** set to a real key. Set it in `.env` and run `make test-ai`.
+**AI tests need `GEMINI_API_KEY`** set to a real key. Set it in `.env` and run `make test-ai`.
 
 ---
 
@@ -244,7 +244,7 @@ The code never has Supabase-specific code — it uses standard PostgreSQL (`asyn
 5. **Do not upgrade dependencies.** Use the exact versions in `pyproject.toml`.
 6. **Do not add comments** unless the plan explicitly includes them.
 7. **If a task's test passes before you write the implementation**, the test is wrong — fix the test first.
-8. **`ANTHROPIC_API_KEY` is needed for tasks 5-6** (AI service endpoints). Integration tests mock the API — only `tests/ai/` tests need real keys.
+8. **`GEMINI_API_KEY` is needed for tasks 5-6** (AI service endpoints). Integration tests mock the API — only `tests/ai/` tests need real keys.
 
 ---
 

@@ -257,7 +257,7 @@ Key tables: `businesses`, `invoices`, `line_items`, `hsn_summary`, `parties`, `i
 | File storage | Supabase Storage (S3-compatible) |
 | Cache | Redis (Upstash free tier in prod) |
 | OCR | Tesseract (self-hosted) |
-| AI | Claude Haiku (Anthropic API) |
+| AI | Gemini 1.5 Flash (Google AI API) |
 | WhatsApp | Meta Cloud API |
 | ORM | SQLAlchemy 2.0 (async) |
 | Validation | Pydantic v2 |
@@ -317,7 +317,7 @@ Local uses Docker PostgreSQL + Redis + MinIO. Production uses Supabase + Upstash
 | Supabase (free tier) | ₹0 |
 | Upstash Redis (free tier) | ₹0 |
 | Railway (2 services) | ~₹400 |
-| Claude Haiku (1,000 invoices) | ~₹400 |
+| Gemini 1.5 Flash (1,000 invoices) | ~₹150 |
 | Meta Cloud API (1,000 conversations) | ₹0 |
 | **Total** | **~₹800/month** |
 
