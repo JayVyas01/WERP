@@ -283,3 +283,30 @@ CREATE POLICY tenant_audit ON audit_log
 CREATE POLICY audit_insert ON audit_log
     FOR INSERT TO app_user
     WITH CHECK (TRUE);
+
+-- ─── Extraction logs (training data for future model) ───────────────────────
+
+CREATE TABLE extraction_logs (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    message_id          TEXT NOT NULL UNIQUE,
+    business_id         UUID REFERENCES businesses(id),
+    ocr_text            TEXT NOT NULL,
+    image_key           TEXT NOT NULL,
+    software_hint       TEXT,
+    ai_response         JSONB NOT NULL,
+    confidence          REAL,
+    method              TEXT NOT NULL DEFAULT 'ai',
+    user_confirmed      BOOLEAN DEFAULT FALSE,
+    user_corrections    JSONB,
+    created_at          TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX idx_extraction_logs_business ON extraction_logs(business_id);
+CREATE INDEX idx_extraction_logs_software ON extraction_logs(software_hint);
+CREATE INDEX idx_extraction_logs_confirmed ON extraction_logs(user_confirmed);
+
+ALTER TABLE extraction_logs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_extraction_logs ON extraction_logs
+    FOR ALL TO app_user
+    USING (business_id = current_setting('app.current_business_id')::UUID);
