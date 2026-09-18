@@ -4,7 +4,7 @@
 
 **Goal:** Build WERP Phase 1 MVP — monorepo with shared library, AI service, and backend service wired to WhatsApp.
 
-**Architecture:** Monorepo with three packages: `shared/` (Pydantic schemas + contracts), `services/ai/` (extraction, classification, query via Claude Haiku), `services/backend/` (WhatsApp webhook, pipeline, Supabase DB). Services communicate via sync HTTP/REST.
+**Architecture:** Monorepo with three packages: `shared/` (Pydantic schemas + contracts), `services/ai/` (extraction, classification, query via Gemini 1.5 Flash), `services/backend/` (WhatsApp webhook, pipeline, Supabase DB). Services communicate via sync HTTP/REST.
 
 **Tech Stack:** Python 3.12, FastAPI, SQLAlchemy 2.0 async, Pydantic v2, httpx, google-generativeai SDK, pytesseract, pydantic-settings, pytest, testcontainers, respx
 
@@ -56,7 +56,7 @@ werp/
 │   │       ├── main.py                     CREATE  FastAPI app
 │   │       ├── config.py                   CREATE  AIServiceSettings
 │   │       ├── ocr.py                      CREATE  tesseract wrapper
-│   │       ├── extraction.py               CREATE  Haiku extraction endpoint
+│   │       ├── extraction.py               CREATE  Gemini extraction endpoint
 │   │       ├── classify.py                 CREATE  hybrid intent classifier
 │   │       └── query.py                    CREATE  hybrid NL query
 │   └── backend/
@@ -894,7 +894,7 @@ async def health() -> dict:
     return {"status": "ok", "service": "ai"}
 ```
 
-- [ ] **Step 7: Write integration test (Anthropic mocked)**
+- [ ] **Step 7: Write integration test (Gemini mocked)**
 
 ```python
 # services/ai/tests/integration/test_extract_endpoint.py
@@ -977,13 +977,13 @@ async def test_extract_returns_error_on_empty_ocr():
 ```bash
 pytest services/ai/tests/ -v
 ```
-Expected: all PASS (Anthropic mocked in integration test).
+Expected: all PASS (Gemini mocked in integration test).
 
 - [ ] **Step 9: Commit**
 
 ```bash
 git add services/ai/
-git commit -m "feat: AI service extraction endpoint with Haiku + OCR hint detection"
+git commit -m "feat: AI service extraction endpoint with Gemini + OCR hint detection"
 ```
 
 ---
@@ -1364,7 +1364,7 @@ Expected: all PASS.
 
 ```bash
 git add services/ai/
-git commit -m "feat: AI service classify and query endpoints with hybrid rules+Haiku"
+git commit -m "feat: AI service classify and query endpoints with hybrid rules+Gemini"
 ```
 
 ---
@@ -2820,10 +2820,10 @@ git commit -m "feat: Phase 1 MVP complete — AI service, backend service, Whats
 | extraction_logs table | Task 3 |
 | AI service scaffold | Task 4 |
 | OCR wrapper + hint detection | Task 5 |
-| Extraction endpoint (Haiku) | Task 5 |
+| Extraction endpoint (Gemini) | Task 5 |
 | TEMPLATES_ENABLED flag | Task 5 (config, dormant) |
-| Classify endpoint (rules+Haiku) | Task 6 |
-| Query endpoint (menu+Haiku SQL) | Task 6 |
+| Classify endpoint (rules+Gemini) | Task 6 |
+| Query endpoint (menu+Gemini SQL) | Task 6 |
 | Backend scaffold | Task 7 |
 | DB models (Business, Invoice, LineItem, Inventory, Party) | Task 7 |
 | Repositories (all 4) | Task 8 |

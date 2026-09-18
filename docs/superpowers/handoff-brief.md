@@ -25,7 +25,7 @@ WERP is a WhatsApp-first GST invoice management system for Indian small business
 
 ```
 src/schemas/invoice.py       — rich Pydantic Invoice schema (Task 2 moves this to shared/)
-src/extraction/prompt.py     — Claude extraction prompt and validation helpers
+src/extraction/prompt.py     — extraction prompt and validation helpers (superseded by Task 5)
 migrations/001_core_schema.sql — PostgreSQL schema with RLS + pgcrypto
 docs/superpowers/specs/      — architecture design document
 ```
@@ -40,15 +40,15 @@ These were made deliberately. If something looks wrong, check the spec before ch
 
 | Decision | What | Why |
 |---|---|---|
-| AI model | `gemini-1.5-flash` | Cost — cheaper than Haiku; user has existing Gemini API key |
+| AI model | `gemini-1.5-flash` | Cost — cheap, fast, multimodal; user has existing Gemini API key |
 | Service communication | Sync HTTP/REST | MVP simplicity — async queue added at scale |
 | Templates | `TEMPLATES_ENABLED=false` in Phase 1 | Not enough data yet — collect first, build later |
 | Training logs | Always write to `extraction_logs` | Needed for future model fine-tuning |
 | Storage | S3-compatible (MinIO locally, Supabase in prod) | Same boto3 code, only `.env` changes |
 | DB | PostgreSQL with RLS | Every query scoped to `business_id` — security requirement |
 | OCR | Tesseract always runs first | Free, data stays on-premise, feeds template detection |
-| Intent classification | Rules first, Haiku fallback | 85-90% of messages handled free |
-| NL queries | Menu-driven first, Haiku SQL fallback | Free for standard queries, AI for freetext |
+| Intent classification | Rules first, Gemini fallback | 85-90% of messages handled free |
+| NL queries | Menu-driven first, Gemini SQL fallback | Free for standard queries, AI for freetext |
 | Timeouts | Configurable via env vars (Option B) | Tune in prod without code changes |
 
 ---
@@ -109,7 +109,7 @@ cd services/backend && uvicorn src.backend.main:app --reload --port 8000
 ```bash
 make test               # unit tests only (fast, no external deps)
 make test-integration   # + real PostgreSQL via testcontainers
-make test-ai            # + real Claude API (costs money, needs ANTHROPIC_API_KEY)
+make test-ai            # + real Gemini API (costs money, needs GEMINI_API_KEY)
 ```
 
 ---
@@ -214,7 +214,7 @@ git commit -m "test: add conftest.py fixtures and test infrastructure setup"
 
 ---
 
-## How tests work without real Supabase, WhatsApp, or Anthropic
+## How tests work without real Supabase, WhatsApp, or Gemini
 
 The code never has Supabase-specific code — it uses standard PostgreSQL (`asyncpg`) and standard S3 (`boto3`). Tests substitute:
 

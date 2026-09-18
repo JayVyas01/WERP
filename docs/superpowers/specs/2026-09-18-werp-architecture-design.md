@@ -11,7 +11,7 @@ WERP is a WhatsApp-first GST invoice management system for Indian SMBs. A shopke
 
 **Phase 1 delivers:**
 - Receive invoice photos via WhatsApp
-- Extract GST fields (OCR + Claude Haiku)
+- Extract GST fields (OCR + Gemini 1.5 Flash)
 - User confirms or edits via WhatsApp buttons
 - Inventory auto-updates on confirmation
 - Basic query menu (spend, suppliers, GST liability)
@@ -70,7 +70,7 @@ werp/
 │   ├── ai/                     # AI Service (port 8001)
 │   │   ├── src/ai_service/
 │   │   │   ├── main.py
-│   │   │   ├── extraction.py   # OCR + Haiku extraction
+│   │   │   ├── extraction.py   # OCR + Gemini extraction
 │   │   │   ├── classify.py     # Intent classification
 │   │   │   └── query.py        # NL query → SQL
 │   │   └── tests/
@@ -101,13 +101,13 @@ werp/
 ### Endpoints
 | Endpoint | Purpose | Default path |
 |---|---|---|
-| `POST /extract` | Invoice extraction | Template → Haiku fallback |
-| `POST /classify` | Intent classification | Rules → Haiku fallback |
-| `POST /query` | NL query → SQL | Menu match → Haiku fallback |
+| `POST /extract` | Invoice extraction | Template → Gemini fallback |
+| `POST /classify` | Intent classification | Rules → Gemini fallback |
+| `POST /query` | NL query → SQL | Menu match → Gemini fallback |
 | `GET /health` | Health check | — |
 
 ### Extraction pipeline
-**Phase 1 (now):** Every invoice goes straight to Claude Haiku. Templates not active yet.
+**Phase 1 (now):** Every invoice goes straight to Gemini 1.5 Flash. Templates not active yet.
 
 ```
 Image arrives
@@ -119,7 +119,7 @@ Tesseract OCR (always, free)
 Detect software marker (log for future templates)
      │
      ▼
-Claude Haiku extraction (always in Phase 1)
+Gemini 1.5 Flash extraction (always in Phase 1)
      │
      ▼
 Pydantic validation + tax math check
@@ -128,24 +128,24 @@ Pydantic validation + tax math check
 Return ExtractionResult + confidence score
 ```
 
-**Phase 2 (after ~500 confirmed invoices):** Activate template extractor via `TEMPLATES_ENABLED=true`. Templates run first; Haiku only for low-confidence or unknown formats.
+**Phase 2 (after ~500 confirmed invoices):** Activate template extractor via `TEMPLATES_ENABLED=true`. Templates run first; Gemini only for low-confidence or unknown formats.
 
 **Why this order:** Production data tells you which templates to build first and validates them before activation. No wasted effort.
 
-**Training data logging:** Every confirmed extraction saved to `extraction_logs` table. Powers future fine-tuning of a small open-source model (Qwen2.5-1.5B) to eventually replace Haiku calls.
+**Training data logging:** Every confirmed extraction saved to `extraction_logs` table. Powers future fine-tuning of a small open-source model (Qwen2.5-1.5B) to eventually replace Gemini calls.
 
 ### Intent classification (hybrid)
 ```
 Rule-based first → confidence ≥ 0.85? → return (free)
-                 → confidence < 0.85? → Claude Haiku (handles Hindi/Gujarati/Hinglish/Gujlish)
+                 → confidence < 0.85? → Gemini 1.5 Flash (handles Hindi/Gujarati/Hinglish/Gujlish)
 ```
 
-Rules cover: image attachments → UPLOAD, known keywords (CONFIRM/YES/NO) → COMMAND, menu numbers (1-5) → QUERY. Haiku handles mixed languages and ambiguous phrasing.
+Rules cover: image attachments → UPLOAD, known keywords (CONFIRM/YES/NO) → COMMAND, menu numbers (1-5) → QUERY. Gemini handles mixed languages and ambiguous phrasing.
 
 ### NL Query (hybrid)
 ```
 Menu match → known query type? → run pre-written SQL (free)
-           → freetext?         → Claude Haiku generates parameterized SQL
+           → freetext?         → Gemini 1.5 Flash generates parameterized SQL
 ```
 
 Pre-written queries: monthly spend, top suppliers, GST liability, inventory status, invoice history. SQL safety: SELECT-only, `business_id` required, dangerous keywords blocked, results capped at 100 rows.
@@ -274,14 +274,14 @@ Three layers, run independently:
 ```
 pytest                     # unit tests only (fast, no external deps, always run)
 pytest --integration       # + real PostgreSQL via testcontainers
-pytest --run-ai            # + real Claude API (costs money, run before releases)
+pytest --run-ai            # + real Gemini API (costs money, run before releases)
 ```
 
 | Layer | What's tested | External deps |
 |---|---|---|
 | Unit | Logic, regex, validators, formatters, error handling | None (all mocked) |
 | Integration | DB writes, RLS enforcement, webhook endpoint, full pipeline | Real PostgreSQL (testcontainers) |
-| AI | Extraction accuracy on real invoices, Hindi/Gujarati classification | Real Claude API |
+| AI | Extraction accuracy on real invoices, Hindi/Gujarati classification | Real Gemini API |
 
 **Key test files:**
 - `test_signature_verifier.py` — HMAC verification rejects tampered requests
@@ -321,7 +321,7 @@ Local uses Docker PostgreSQL + Redis + MinIO. Production uses Supabase + Upstash
 | Meta Cloud API (1,000 conversations) | ₹0 |
 | **Total** | **~₹800/month** |
 
-Rises to ~₹2,000/month at 5,000 invoices. Templates (Phase 2) reduce Haiku cost by 60-70%.
+Rises to ~₹750/month at 5,000 invoices. Templates (Phase 2) reduce Gemini cost by 60-70%.
 
 ---
 
