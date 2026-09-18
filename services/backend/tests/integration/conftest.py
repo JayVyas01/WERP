@@ -1,11 +1,12 @@
 import pytest
-from testcontainers.postgres import PostgresContainer
-from fakeredis.aioredis import FakeRedis
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+from backend.db.connection import get_db_session
 from backend.db.models import Base
 from backend.dependencies import get_redis
-from backend.db.connection import get_db_session
 from backend.main import app
+from fakeredis.aioredis import FakeRedis
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from testcontainers.postgres import PostgresContainer
+
 
 @pytest.fixture(scope="session")
 def postgres_container():
