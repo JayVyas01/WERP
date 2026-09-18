@@ -15,7 +15,7 @@ MENU_QUERIES: dict[str, dict] = {
     "monthly_spend": {
         "sql": (
             "SELECT SUM(total_amount) AS total FROM invoices"
-            " WHERE business_id = $1"
+            " WHERE business_id = :business_id"
             " AND invoice_date >= date_trunc('month', CURRENT_DATE)"
         ),
         "params_hint": ["business_id"],
@@ -25,7 +25,7 @@ MENU_QUERIES: dict[str, dict] = {
     "top_suppliers": {
         "sql": (
             "SELECT seller_gstin, COUNT(*) AS invoices, SUM(total_amount) AS total"
-            " FROM invoices WHERE business_id = $1"
+            " FROM invoices WHERE business_id = :business_id"
             " GROUP BY seller_gstin ORDER BY total DESC LIMIT 5"
         ),
         "params_hint": ["business_id"],
@@ -35,7 +35,7 @@ MENU_QUERIES: dict[str, dict] = {
     "gst_liability": {
         "sql": (
             "SELECT SUM(cgst_total + sgst_total + igst_total) AS liability"
-            " FROM invoices WHERE business_id = $1"
+            " FROM invoices WHERE business_id = :business_id"
             " AND invoice_date >= date_trunc('quarter', CURRENT_DATE)"
         ),
         "params_hint": ["business_id"],
@@ -45,7 +45,7 @@ MENU_QUERIES: dict[str, dict] = {
     "inventory_status": {
         "sql": (
             "SELECT item_name, current_qty, unit, reorder_level"
-            " FROM inventory WHERE business_id = $1 ORDER BY item_name"
+            " FROM inventory WHERE business_id = :business_id ORDER BY item_name"
         ),
         "params_hint": ["business_id"],
         "prefix": "Here is your current inventory:",
@@ -54,7 +54,7 @@ MENU_QUERIES: dict[str, dict] = {
     "invoice_history": {
         "sql": (
             "SELECT invoice_number, invoice_date, total_amount, status"
-            " FROM invoices WHERE business_id = $1"
+            " FROM invoices WHERE business_id = :business_id"
             " ORDER BY invoice_date DESC LIMIT 20"
         ),
         "params_hint": ["business_id"],

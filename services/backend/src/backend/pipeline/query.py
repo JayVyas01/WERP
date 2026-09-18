@@ -38,8 +38,9 @@ async def handle_query(
         return
 
     try:
-        params = [str(business.id)] + query_result.params[1:]
-        rows = await session.execute(text(query_result.sql_template), params)
+        rows = await session.execute(
+            text(query_result.sql_template), {"business_id": str(business.id)}
+        )
         results = rows.fetchmany(20)
         if not results:
             await sender.send_text(from_phone, f"{query_result.response_prefix}\n\nNo data found.")

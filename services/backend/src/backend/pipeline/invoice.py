@@ -123,6 +123,7 @@ async def handle_invoice_upload(
         "extraction_confidence": result.confidence,
         "supply_type": inv.supply_type.value,
         "reverse_charge": inv.reverse_charge,
+        "line_items": inv.line_items,
     })
 
     await sender.send_buttons(
