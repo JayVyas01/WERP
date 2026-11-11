@@ -2,24 +2,9 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from backend.db.models import Base
 from backend.db.repositories.business import BusinessRepository
 from backend.db.repositories.invoice import InvoiceRepository
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from testcontainers.postgres import PostgresContainer
-
-
-@pytest.fixture(scope="module")
-async def db_session():
-    with PostgresContainer("postgres:16-alpine") as pg:
-        url = pg.get_connection_url().replace("+psycopg2", "+asyncpg")
-        engine = create_async_engine(url)
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-        session_factory = async_sessionmaker(engine, expire_on_commit=False)
-        async with session_factory() as session:
-            yield session
-        await engine.dispose()
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @pytest.mark.asyncio
@@ -47,6 +32,9 @@ async def test_create_and_confirm_invoice(db_session: AsyncSession):
         "seller_gstin": "24AGCPD5109M1ZN",
         "buyer_gstin": "24AALFJ3424A1ZW",
         "subtotal": Decimal("71752.50"),
+        "cgst_total": Decimal("6457.73"),
+        "sgst_total": Decimal("6457.73"),
+        "round_off": Decimal("0.04"),
         "total_amount": Decimal("84668.00"),
         "raw_image_key": "invoices/test.jpg",
         "supply_type": "intra_state",
@@ -71,6 +59,8 @@ async def test_find_duplicate(db_session: AsyncSession):
         "seller_gstin": "24AGCPD5109M1ZN",
         "buyer_gstin": "24AALFJ3424A1ZW",
         "subtotal": Decimal("1000.00"),
+        "cgst_total": Decimal("90.00"),
+        "sgst_total": Decimal("90.00"),
         "total_amount": Decimal("1180.00"),
         "raw_image_key": "invoices/dup.jpg",
         "supply_type": "intra_state",

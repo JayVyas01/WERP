@@ -5,6 +5,7 @@ import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from werp_shared.contracts import UPLOAD_EXTENSIONS, ExtractionError, ExtractionRequest
+from werp_shared.schemas.invoice import Invoice
 
 from backend.db.repositories.business import BusinessRepository
 from backend.db.repositories.invoice import InvoiceRepository
@@ -22,7 +23,7 @@ QUERY_MENU = (
 )
 
 
-def _format_confirmation(invoice) -> str:
+def _format_confirmation(invoice: Invoice) -> str:
     items = invoice.line_items[:5]
     lines = "\n".join(
         f"  • {li.description[:25]} — {li.quantity} {li.unit} @ ₹{li.rate}"
@@ -30,7 +31,7 @@ def _format_confirmation(invoice) -> str:
     )
     return (
         f"✅ *Invoice extracted*\n\n"
-        f"*From:* {invoice.seller_gstin}\n"
+        f"*From:* {invoice.seller.name} ({invoice.seller.gstin})\n"
         f"*Invoice:* #{invoice.invoice_number}\n"
         f"*Total:* ₹{invoice.total_amount}\n\n"
         f"{lines}\n\n"
@@ -116,6 +117,8 @@ async def handle_invoice_upload(
         "cgst_total": inv.cgst_total,
         "sgst_total": inv.sgst_total,
         "igst_total": inv.igst_total,
+        "cess_total": inv.cess_total,
+        "round_off": inv.round_off,
         "total_amount": inv.total_amount,
         "raw_image_key": file_key,
         "extraction_confidence": result.confidence,

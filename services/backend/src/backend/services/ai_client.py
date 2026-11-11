@@ -58,6 +58,7 @@ class AIServiceClient:
                     continue
                 return ExtractionError(code="AI_UNAVAILABLE", message="Extraction timed out")
             except Exception as e:
+                logger.warning("AI extract failed: %r", e)
                 return ExtractionError(code="AI_UNAVAILABLE", message=str(e))
         return ExtractionError(code="AI_UNAVAILABLE", message="Max retries exceeded")
 
@@ -69,7 +70,8 @@ class AIServiceClient:
             )
             resp.raise_for_status()
             return ClassifyResult(**resp.json())
-        except Exception:
+        except Exception as e:
+            logger.warning("AI classify failed: %r", e)
             return ClassifyResult(intent="UNKNOWN", confidence=0.0, method="rules")
 
     async def query(self, req: QueryRequest) -> QueryResult:

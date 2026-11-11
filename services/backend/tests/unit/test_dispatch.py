@@ -104,3 +104,28 @@ async def test_invoice_upload_stores_file_with_its_type_and_sends_it_to_ai(monke
     assert request.mime_type == "application/pdf"
     assert base64.b64decode(request.file_b64) == b"%PDF-bytes"
     assert "GST invoice" in sender.replies[-1]["text"]
+
+
+def test_confirmation_message_shows_seller_name_gstin_and_items():
+    from werp_shared.schemas.invoice import EXAMPLE_INVOICE
+
+    message = invoice._format_confirmation(EXAMPLE_INVOICE)
+
+    assert EXAMPLE_INVOICE.seller.name in message
+    assert EXAMPLE_INVOICE.seller.gstin in message
+    assert EXAMPLE_INVOICE.invoice_number in message
+    assert EXAMPLE_INVOICE.line_items[0].description[:25] in message
+
+
+def test_query_rows_are_formatted_for_people_not_python():
+    from datetime import date
+    from decimal import Decimal
+
+    from backend.pipeline.query import format_row
+
+    row = {"item_name": "FERROUS SULPHATE", "current_qty": Decimal("800.000"),
+           "unit": "kgs", "reorder_level": None}
+    assert format_row(row) == "item name: FERROUS SULPHATE · current qty: 800 · unit: kgs"
+    assert format_row({"total": Decimal("41713.50"), "invoice_date": date(2026, 11, 8)}) == (
+        "total: 41713.50 · invoice date: 2026-11-08"
+    )

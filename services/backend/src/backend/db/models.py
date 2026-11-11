@@ -11,16 +11,26 @@ from sqlalchemy import (
     Integer,
     Numeric,
     SmallInteger,
-    String,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import BYTEA, JSONB, UUID
+from sqlalchemy.dialects.postgresql import BYTEA, ENUM, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
     pass
+
+
+INVOICE_TYPE = ENUM(
+    "TAX_SALES", "TAX_PURCHASE", "CREDIT_NOTE", "DEBIT_NOTE",
+    name="invoice_type", create_type=False,
+)
+INVOICE_STATUS = ENUM(
+    "pending", "confirmed", "flagged", "duplicate", "rejected",
+    name="invoice_status", create_type=False,
+)
+SUPPLY_TYPE = ENUM("intra_state", "inter_state", name="supply_type", create_type=False)
 
 
 class Business(Base):
@@ -44,7 +54,7 @@ class Invoice(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     business_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("businesses.id"), nullable=False)
-    invoice_type: Mapped[str] = mapped_column(String(20), default="TAX_SALES")
+    invoice_type: Mapped[str] = mapped_column(INVOICE_TYPE, default="TAX_SALES")
     invoice_number: Mapped[str] = mapped_column(Text, nullable=False)
     invoice_date: Mapped[date] = mapped_column(Date, nullable=False)
     seller_gstin: Mapped[str] = mapped_column(Text, nullable=False)
@@ -53,11 +63,13 @@ class Invoice(Base):
     cgst_total: Mapped[Decimal] = mapped_column(Numeric(15, 2), default=0)
     sgst_total: Mapped[Decimal] = mapped_column(Numeric(15, 2), default=0)
     igst_total: Mapped[Decimal] = mapped_column(Numeric(15, 2), default=0)
+    cess_total: Mapped[Decimal] = mapped_column(Numeric(15, 2), default=0)
+    round_off: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
     raw_image_key: Mapped[str] = mapped_column(Text, nullable=False)
     extraction_confidence: Mapped[float | None] = mapped_column(REAL)
-    status: Mapped[str] = mapped_column(String(20), default="pending")
-    supply_type: Mapped[str] = mapped_column(String(20), default="intra_state")
+    status: Mapped[str] = mapped_column(INVOICE_STATUS, default="pending")
+    supply_type: Mapped[str] = mapped_column(SUPPLY_TYPE, default="intra_state")
     reverse_charge: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
