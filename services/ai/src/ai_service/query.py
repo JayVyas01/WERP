@@ -4,7 +4,8 @@ import logging
 from fastapi import APIRouter
 from werp_shared.contracts import QueryRequest, QueryResult
 
-from ai_service.extraction import get_gemini
+from ai_service.classify import MENU_MAP
+from ai_service.gemini import generate_json
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -66,17 +67,21 @@ MENU_QUERIES: dict[str, dict] = {
 
 def match_menu_query(text: str) -> QueryResult | None:
     t = text.strip().lower()
-    for query_type, meta in MENU_QUERIES.items():
-        if any(trigger in t for trigger in meta["triggers"]):
-            return QueryResult(
-                sql_template=meta["sql"],
-                params=[],
-                query_type=query_type,
-                method="menu",
-                response_prefix=meta["prefix"],
-                is_safe=True,
-            )
-    return None
+    query_type = MENU_MAP.get(t) or next(
+        (qt for qt, meta in MENU_QUERIES.items() if any(tr in t for tr in meta["triggers"])),
+        None,
+    )
+    if query_type is None:
+        return None
+    meta = MENU_QUERIES[query_type]
+    return QueryResult(
+        sql_template=meta["sql"],
+        params=[],
+        query_type=query_type,
+        method="menu",
+        response_prefix=meta["prefix"],
+        is_safe=True,
+    )
 
 
 def validate_sql_safety(sql: str) -> bool:
@@ -117,11 +122,7 @@ async def handle_query(req: QueryRequest) -> QueryResult:
 
     prompt = SQL_PROMPT.format(message=req.message_text)
     try:
-        response = await get_gemini().generate_content_async(
-            prompt,
-            generation_config={"max_output_tokens": 300},
-        )
-        data = json.loads(response.text.strip())
+        data = json.loads(await generate_json([prompt], max_output_tokens=300))
         sql = data.get("sql", "")
         if not validate_sql_safety(sql):
             return QueryResult(

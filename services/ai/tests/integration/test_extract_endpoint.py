@@ -1,6 +1,6 @@
 import base64
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -37,14 +37,10 @@ MOCK_AI_RESPONSE = {
 
 @pytest.mark.asyncio
 async def test_extract_returns_result_on_success():
-    mock_message = MagicMock()
-    mock_message.text = json.dumps(MOCK_AI_RESPONSE)
-
-    with patch("ai_service.extraction.get_gemini") as mock_get:
-        mock_model = MagicMock()
-        mock_model.generate_content_async = AsyncMock(return_value=mock_message)
-        mock_get.return_value = mock_model
-
+    with patch(
+        "ai_service.extraction.generate_json",
+        AsyncMock(return_value=json.dumps(MOCK_AI_RESPONSE)),
+    ):
         from ai_service.main import app
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             resp = await client.post("/extract", json={
@@ -75,18 +71,13 @@ async def test_extract_returns_error_on_empty_ocr():
 
 @pytest.mark.asyncio
 async def test_extract_reads_uploaded_pdf_when_no_ocr_text():
-    mock_message = MagicMock()
-    mock_message.text = json.dumps(MOCK_AI_RESPONSE)
     pdf_bytes = b"%PDF-1.4 fake"
+    generate = AsyncMock(return_value=json.dumps(MOCK_AI_RESPONSE))
 
     with (
-        patch("ai_service.extraction.get_gemini") as mock_get,
+        patch("ai_service.extraction.generate_json", generate),
         patch("ai_service.extraction.extract_text", return_value="GSTIN 24AGCPD5109M1ZN") as ocr,
     ):
-        mock_model = MagicMock()
-        mock_model.generate_content_async = AsyncMock(return_value=mock_message)
-        mock_get.return_value = mock_model
-
         from ai_service.main import app
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             resp = await client.post("/extract", json={
@@ -98,8 +89,9 @@ async def test_extract_reads_uploaded_pdf_when_no_ocr_text():
 
     assert resp.json()["invoice"]["invoice_number"] == "SI0039"
     ocr.assert_called_once_with(pdf_bytes, "application/pdf")
-    parts = mock_model.generate_content_async.call_args.args[0]
-    assert {"mime_type": "application/pdf", "data": pdf_bytes} in parts
+    parts = generate.await_args.args[0]
+    assert parts[1].inline_data.mime_type == "application/pdf"
+    assert parts[1].inline_data.data == pdf_bytes
     assert "GSTIN 24AGCPD5109M1ZN" in parts[-1]
 
 

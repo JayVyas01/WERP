@@ -15,3 +15,12 @@ def test_returns_none_for_unknown():
 
 def test_returns_none_for_empty():
     assert detect_software_hint("") is None
+
+
+def test_extraction_schema_asks_for_invoice_fields_and_confidence_only():
+    from ai_service.extraction import RESPONSE_SCHEMA
+
+    props = RESPONSE_SCHEMA["properties"]
+    assert {"seller", "buyer", "line_items", "total_amount", "confidence"} <= set(props)
+    assert not {"id", "status", "created_at", "raw_image_key"} & set(props)
+    assert "confidence" in RESPONSE_SCHEMA["required"]

@@ -1,9 +1,10 @@
+import json
 import logging
 
 from fastapi import APIRouter
 from werp_shared.contracts import ClassifyRequest, ClassifyResult
 
-from ai_service.extraction import get_gemini
+from ai_service.gemini import generate_json
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -75,14 +76,9 @@ async def classify_intent(req: ClassifyRequest) -> ClassifyResult:
     if rule_result.confidence >= 0.85:
         return rule_result
 
-    import json
     prompt = CLASSIFY_PROMPT.format(message=req.message_text, has_image=req.has_image)
     try:
-        response = await get_gemini().generate_content_async(
-            prompt,
-            generation_config={"max_output_tokens": 100},
-        )
-        data = json.loads(response.text.strip())
+        data = json.loads(await generate_json([prompt], max_output_tokens=100))
         return ClassifyResult(
             intent=data.get("intent", "UNKNOWN"),
             command=data.get("command"),

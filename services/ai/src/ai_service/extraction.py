@@ -3,27 +3,33 @@ import base64
 import json
 import logging
 
-import google.generativeai as genai
 from fastapi import APIRouter
+from google.genai import types
 from werp_shared.contracts import ExtractionError, ExtractionRequest, ExtractionResult
 from werp_shared.schemas.invoice import Invoice
 from werp_shared.validators.invoice_math import verify_total_math
 
 from ai_service.config import settings
+from ai_service.gemini import generate_json
 from ai_service.ocr import detect_software_hint, extract_text
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-_model: genai.GenerativeModel | None = None
 
 
-def get_gemini() -> genai.GenerativeModel:
-    global _model
-    if _model is None:
-        genai.configure(api_key=settings.gemini_api_key)
-        _model = genai.GenerativeModel(settings.gemini_model)
-    return _model
+SYSTEM_FIELDS = {"id", "raw_image_key", "extraction_confidence", "status", "created_at"}
 
+
+def _response_schema() -> dict:
+    schema = Invoice.model_json_schema()
+    for field in SYSTEM_FIELDS:
+        schema["properties"].pop(field, None)
+    schema["properties"]["confidence"] = {"type": "number", "minimum": 0, "maximum": 1}
+    schema["required"] = [*schema["required"], "confidence"]
+    return schema
+
+
+RESPONSE_SCHEMA = _response_schema()
 
 SYSTEM_PROMPT = """You are a GST invoice data extraction engine for Indian businesses.
 You receive an invoice (photo or PDF) and its OCR text.
@@ -52,23 +58,16 @@ async def extract_invoice(req: ExtractionRequest) -> ExtractionResult | Extracti
 
     parts: list = [SYSTEM_PROMPT]
     if file_bytes:
-        parts.append({"mime_type": req.mime_type, "data": file_bytes})
+        parts.append(types.Part.from_bytes(data=file_bytes, mime_type=req.mime_type))
     parts.append(
         f"Extract all fields from this GST invoice.\n\nOCR text:\n---\n{ocr_text}\n---"
     )
 
     try:
-        response = await get_gemini().generate_content_async(
-            parts,
-            generation_config={"max_output_tokens": settings.gemini_max_tokens},
-        )
+        raw_text = await generate_json(parts, settings.gemini_max_tokens, RESPONSE_SCHEMA)
     except Exception as e:
         logger.error("Gemini API error: %s", e)
         return ExtractionError(code="AI_UNAVAILABLE", message=str(e))
-
-    raw_text = response.text.strip()
-    if raw_text.startswith("```"):
-        raw_text = raw_text.split("```")[1].lstrip("json").strip()
 
     try:
         raw = json.loads(raw_text)

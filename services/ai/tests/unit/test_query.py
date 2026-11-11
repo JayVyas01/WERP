@@ -33,3 +33,9 @@ def test_delete_fails():
 
 def test_no_business_id_fails():
     assert validate_sql_safety("SELECT * FROM invoices") is False
+
+
+def test_menu_numbers_map_to_the_numbered_menu_queries():
+    expected = ["monthly_spend", "top_suppliers", "gst_liability", "inventory_status",
+                "invoice_history"]
+    assert [match_menu_query(str(n)).query_type for n in range(1, 6)] == expected
