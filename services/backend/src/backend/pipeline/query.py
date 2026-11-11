@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from werp_shared.contracts import QueryRequest
 
 from backend.db.repositories.business import BusinessRepository
-from backend.messaging.sender import WhatsAppSender
+from backend.messaging.sender import Sender
 from backend.services.ai_client import AIServiceClient
 
 logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ async def handle_query(
     message_text: str,
     session: AsyncSession,
     ai: AIServiceClient,
-    sender: WhatsAppSender,
+    sender: Sender,
 ) -> None:
     phone_hash = hashlib.sha256(from_phone.encode()).hexdigest()
     biz_repo = BusinessRepository(session)

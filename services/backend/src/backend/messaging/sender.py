@@ -1,5 +1,6 @@
 # services/backend/src/backend/messaging/sender.py
 import logging
+from typing import Protocol
 
 import httpx
 
@@ -7,6 +8,23 @@ from backend.config import settings
 
 logger = logging.getLogger(__name__)
 WHATSAPP_API_URL = "https://graph.facebook.com/v19.0"
+
+
+class Sender(Protocol):
+    async def send_text(self, to: str, text: str) -> None: ...
+
+    async def send_buttons(self, to: str, body: str, buttons: list[str]) -> None: ...
+
+
+class RecordingSender:
+    def __init__(self) -> None:
+        self.replies: list[dict] = []
+
+    async def send_text(self, to: str, text: str) -> None:
+        self.replies.append({"type": "text", "text": text})
+
+    async def send_buttons(self, to: str, body: str, buttons: list[str]) -> None:
+        self.replies.append({"type": "buttons", "text": body, "buttons": buttons})
 
 
 class WhatsAppSender:

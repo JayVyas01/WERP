@@ -1,4 +1,3 @@
-import pytest
 from ai_service.classify import classify_by_rules
 
 

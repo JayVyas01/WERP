@@ -1,3 +1,4 @@
+import base64
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -69,4 +70,48 @@ async def test_extract_returns_error_on_empty_ocr():
             "ocr_text": "   ",
         })
     assert resp.status_code == 200
+    assert resp.json()["code"] == "OCR_EMPTY"
+
+
+@pytest.mark.asyncio
+async def test_extract_reads_uploaded_pdf_when_no_ocr_text():
+    mock_message = MagicMock()
+    mock_message.text = json.dumps(MOCK_AI_RESPONSE)
+    pdf_bytes = b"%PDF-1.4 fake"
+
+    with (
+        patch("ai_service.extraction.get_gemini") as mock_get,
+        patch("ai_service.extraction.extract_text", return_value="GSTIN 24AGCPD5109M1ZN") as ocr,
+    ):
+        mock_model = MagicMock()
+        mock_model.generate_content_async = AsyncMock(return_value=mock_message)
+        mock_get.return_value = mock_model
+
+        from ai_service.main import app
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post("/extract", json={
+                "message_id": "msg-003",
+                "business_id": "bus-001",
+                "file_b64": base64.b64encode(pdf_bytes).decode(),
+                "mime_type": "application/pdf",
+            })
+
+    assert resp.json()["invoice"]["invoice_number"] == "SI0039"
+    ocr.assert_called_once_with(pdf_bytes, "application/pdf")
+    parts = mock_model.generate_content_async.call_args.args[0]
+    assert {"mime_type": "application/pdf", "data": pdf_bytes} in parts
+    assert "GSTIN 24AGCPD5109M1ZN" in parts[-1]
+
+
+@pytest.mark.asyncio
+async def test_extract_returns_ocr_empty_when_file_has_no_text():
+    with patch("ai_service.extraction.extract_text", return_value="  "):
+        from ai_service.main import app
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post("/extract", json={
+                "message_id": "msg-004",
+                "business_id": "bus-001",
+                "file_b64": base64.b64encode(b"blank").decode(),
+                "mime_type": "image/png",
+            })
     assert resp.json()["code"] == "OCR_EMPTY"

@@ -4,12 +4,20 @@ from pydantic import BaseModel
 
 from werp_shared.schemas.invoice import Invoice
 
+UPLOAD_EXTENSIONS: dict[str, str] = {
+    "application/pdf": "pdf",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+}
+
 
 class ExtractionRequest(BaseModel):
     message_id: str
     business_id: str
-    ocr_text: str
-    image_b64: str | None = None
+    ocr_text: str = ""
+    file_b64: str | None = None
+    mime_type: str = "image/jpeg"
     software_hint: str | None = None
 
 

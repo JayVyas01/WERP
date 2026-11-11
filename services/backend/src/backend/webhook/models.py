@@ -28,11 +28,15 @@ class WhatsAppMessage(BaseModel):
 
     @property
     def media_id(self) -> str | None:
-        if self.image:
-            return self.image.get("id")
-        if self.document:
-            return self.document.get("id")
-        return None
+        media = self.image or self.document
+        return media.get("id") if media else None
+
+    @property
+    def mime_type(self) -> str | None:
+        media = self.image or self.document
+        if not media or not media.get("mime_type"):
+            return None
+        return media["mime_type"].split(";")[0].strip().lower()
 
 
 class WhatsAppWebhookPayload(BaseModel):

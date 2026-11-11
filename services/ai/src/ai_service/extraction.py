@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import logging
@@ -9,7 +10,7 @@ from werp_shared.schemas.invoice import Invoice
 from werp_shared.validators.invoice_math import verify_total_math
 
 from ai_service.config import settings
-from ai_service.ocr import detect_software_hint
+from ai_service.ocr import detect_software_hint, extract_text
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -25,7 +26,8 @@ def get_gemini() -> genai.GenerativeModel:
 
 
 SYSTEM_PROMPT = """You are a GST invoice data extraction engine for Indian businesses.
-You receive an invoice image and OCR text. Extract every field into the exact JSON schema provided.
+You receive an invoice (photo or PDF) and its OCR text.
+Extract every field into the exact JSON schema provided.
 RULES:
 - Amounts as strings with exactly 2 decimal places: "71752.50"
 - GSTIN: 2-digit state + 10-char PAN + entity + Z + check (15 chars total)
@@ -39,19 +41,20 @@ RESPOND WITH ONLY valid JSON. No markdown, no explanation."""
 
 @router.post("/extract")
 async def extract_invoice(req: ExtractionRequest) -> ExtractionResult | ExtractionError:
-    if not req.ocr_text.strip():
+    file_bytes = base64.b64decode(req.file_b64) if req.file_b64 else None
+    ocr_text = req.ocr_text
+    if not ocr_text.strip() and file_bytes:
+        ocr_text = await asyncio.to_thread(extract_text, file_bytes, req.mime_type)
+    if not ocr_text.strip():
         return ExtractionError(code="OCR_EMPTY", message="OCR text is empty")
 
-    software_hint = req.software_hint or detect_software_hint(req.ocr_text)
+    software_hint = req.software_hint or detect_software_hint(ocr_text)
 
     parts: list = [SYSTEM_PROMPT]
-    if req.image_b64:
-        parts.append({
-            "mime_type": "image/jpeg",
-            "data": base64.b64decode(req.image_b64),
-        })
+    if file_bytes:
+        parts.append({"mime_type": req.mime_type, "data": file_bytes})
     parts.append(
-        f"Extract all fields from this GST invoice.\n\nOCR text:\n---\n{req.ocr_text}\n---"
+        f"Extract all fields from this GST invoice.\n\nOCR text:\n---\n{ocr_text}\n---"
     )
 
     try:

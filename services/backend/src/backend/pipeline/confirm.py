@@ -8,7 +8,7 @@ from backend.db.repositories.business import BusinessRepository
 from backend.db.repositories.inventory import InventoryRepository
 from backend.db.repositories.invoice import InvoiceRepository
 from backend.db.repositories.party import PartyRepository
-from backend.messaging.sender import WhatsAppSender
+from backend.messaging.sender import Sender
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ async def handle_confirm(
     from_phone: str,
     command: str,
     session: AsyncSession,
-    sender: WhatsAppSender,
+    sender: Sender,
 ) -> None:
     phone_hash = hashlib.sha256(from_phone.encode()).hexdigest()
     biz_repo = BusinessRepository(session)
@@ -35,14 +35,16 @@ async def handle_confirm(
     if pending is None:
         await sender.send_text(
             from_phone,
-            "No pending invoice to confirm. Send an invoice photo to get started.",
+            "No pending invoice to confirm. Send an invoice photo or PDF to get started.",
         )
         return
 
     if command == "SKIP":
         pending.status = "rejected"
         await session.commit()
-        await sender.send_text(from_phone, "Invoice discarded. Send a new invoice photo anytime.")
+        await sender.send_text(
+            from_phone, "Invoice discarded. Send a new invoice photo or PDF anytime."
+        )
         return
 
     if command in ("CONFIRM", "YES"):

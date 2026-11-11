@@ -1,13 +1,14 @@
 # services/backend/src/backend/pipeline/invoice.py
+import base64
 import hashlib
 import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from werp_shared.contracts import ExtractionError, ExtractionRequest
+from werp_shared.contracts import UPLOAD_EXTENSIONS, ExtractionError, ExtractionRequest
 
 from backend.db.repositories.business import BusinessRepository
 from backend.db.repositories.invoice import InvoiceRepository
-from backend.messaging.sender import WhatsAppSender
+from backend.messaging.sender import Sender
 from backend.services.ai_client import AIServiceClient
 from backend.services.storage import StorageClient
 
@@ -41,10 +42,11 @@ async def handle_invoice_upload(
     from_phone: str,
     message_id: str,
     media_bytes: bytes,
+    mime_type: str,
     session: AsyncSession,
     ai: AIServiceClient,
     storage: StorageClient,
-    sender: WhatsAppSender,
+    sender: Sender,
 ) -> None:
     await sender.send_text(from_phone, "✓ Invoice received. Processing...")
 
@@ -52,18 +54,14 @@ async def handle_invoice_upload(
     biz_repo = BusinessRepository(session)
     business = await biz_repo.get_or_create_by_phone(phone_hash)
 
-    image_key = f"invoices/{business.id}/{message_id}.jpg"
-    storage.upload(image_key, media_bytes)
-
-    from ai_service.ocr import image_bytes_to_b64, run_ocr
-    ocr_text = run_ocr(media_bytes)
-    image_b64 = image_bytes_to_b64(media_bytes)
+    file_key = f"invoices/{business.id}/{message_id}.{UPLOAD_EXTENSIONS[mime_type]}"
+    storage.upload(file_key, media_bytes, content_type=mime_type)
 
     req = ExtractionRequest(
         message_id=message_id,
         business_id=str(business.id),
-        ocr_text=ocr_text,
-        image_b64=image_b64,
+        file_b64=base64.b64encode(media_bytes).decode(),
+        mime_type=mime_type,
     )
     result = await ai.extract(req)
 
@@ -71,7 +69,7 @@ async def handle_invoice_upload(
         messages = {
             "NOT_AN_INVOICE": (
                 "❌ This doesn't look like a GST invoice. "
-                "Please send a clear invoice photo."
+                "Please send a clear invoice photo or PDF."
             ),
             "LOW_CONFIDENCE": (
                 "⚠️ Couldn't read this invoice clearly. "
@@ -119,7 +117,7 @@ async def handle_invoice_upload(
         "sgst_total": inv.sgst_total,
         "igst_total": inv.igst_total,
         "total_amount": inv.total_amount,
-        "raw_image_key": image_key,
+        "raw_image_key": file_key,
         "extraction_confidence": result.confidence,
         "supply_type": inv.supply_type.value,
         "reverse_charge": inv.reverse_charge,

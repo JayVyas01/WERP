@@ -10,6 +10,7 @@ class BackendSettings(SharedSettings):
     ai_extract_timeout: float = 30.0
     ai_classify_timeout: float = 10.0
     ai_query_timeout: float = 15.0
+    dev_endpoints_enabled: bool = False
     port: int = 8000
     log_level: str = "INFO"
 
