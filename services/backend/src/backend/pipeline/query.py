@@ -59,12 +59,9 @@ async def handle_query(
         rows = await session.execute(
             text(query_result.sql_template), {"business_id": str(business.id)}
         )
-        results = rows.fetchmany(20)
-        if not results:
-            await sender.send_text(from_phone, f"{query_result.response_prefix}\n\nNo data found.")
-            return
-        lines = "\n".join(format_row(dict(row._mapping)) for row in results[:10])
-        await sender.send_text(from_phone, f"{query_result.response_prefix}\n\n{lines}")
+        lines = [format_row(dict(row._mapping)) for row in rows.fetchmany(10)]
+        body = "\n".join(line for line in lines if line) or "No data found."
+        await sender.send_text(from_phone, f"{query_result.response_prefix}\n\n{body}")
     except Exception as e:
         logger.error("Query execution failed: %s", e)
         await sender.send_text(from_phone, "Could not run that query. Try a simpler question.")

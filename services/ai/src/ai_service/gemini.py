@@ -1,5 +1,7 @@
+import asyncio
+
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from ai_service.config import settings
 
@@ -7,6 +9,8 @@ REQUEST_TIMEOUT_MS = 45_000
 RETRY = types.HttpRetryOptions(
     attempts=3, initial_delay=1, max_delay=8, http_status_codes=[408, 500, 502, 503, 504]
 )
+QUOTA_RETRIES = 2
+MAX_QUOTA_WAIT_S = 20.0
 
 _client: genai.Client | None = None
 
@@ -23,17 +27,35 @@ def get_client() -> genai.Client:
     return _client
 
 
+def _quota_wait_seconds(error: errors.APIError) -> float | None:
+    """Seconds Google asks us to wait on a 429, or None if it gave no delay."""
+    if error.code != 429:
+        return None
+    for detail in (error.details or {}).get("error", {}).get("details", []):
+        if "retryDelay" in detail:
+            return float(detail["retryDelay"].rstrip("s"))
+    return None
+
+
 async def generate_json(
     contents: list, max_output_tokens: int, schema: dict | None = None
 ) -> str:
-    response = await get_client().aio.models.generate_content(
-        model=settings.gemini_model,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            max_output_tokens=max_output_tokens,
-            response_mime_type="application/json",
-            response_json_schema=schema,
-            thinking_config=types.ThinkingConfig(thinking_budget=0),
-        ),
+    config = types.GenerateContentConfig(
+        max_output_tokens=max_output_tokens,
+        response_mime_type="application/json",
+        response_json_schema=schema,
+        thinking_config=types.ThinkingConfig(thinking_budget=0),
     )
-    return response.text or ""
+    retries = 0
+    while True:
+        try:
+            response = await get_client().aio.models.generate_content(
+                model=settings.gemini_model, contents=contents, config=config
+            )
+            return response.text or ""
+        except errors.APIError as error:
+            wait = _quota_wait_seconds(error)
+            if wait is None or wait > MAX_QUOTA_WAIT_S or retries == QUOTA_RETRIES:
+                raise
+            retries += 1
+            await asyncio.sleep(wait)

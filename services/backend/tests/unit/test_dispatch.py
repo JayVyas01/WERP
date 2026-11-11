@@ -129,3 +129,23 @@ def test_query_rows_are_formatted_for_people_not_python():
     assert format_row({"total": Decimal("41713.50"), "invoice_date": date(2026, 11, 8)}) == (
         "total: 41713.50 · invoice date: 2026-11-08"
     )
+
+
+async def test_query_with_only_empty_values_says_no_data(monkeypatch):
+    from backend.pipeline import query
+    from werp_shared.contracts import QueryResult
+
+    business = SimpleNamespace(id=uuid.uuid4())
+    repo = MagicMock(get_or_create_by_phone=AsyncMock(return_value=business))
+    monkeypatch.setattr(query, "BusinessRepository", lambda session: repo)
+    ai = SimpleNamespace(query=AsyncMock(return_value=QueryResult(
+        sql_template="SELECT SUM(total_amount) AS total FROM invoices", params=[],
+        query_type="monthly_spend", method="menu", response_prefix="Spend:", is_safe=True,
+    )))
+    rows = MagicMock(fetchmany=MagicMock(return_value=[SimpleNamespace(_mapping={"total": None})]))
+    session = SimpleNamespace(execute=AsyncMock(return_value=rows))
+    sender = RecordingSender()
+
+    await query.handle_query("919999999999", "1", session, ai, sender)
+
+    assert sender.replies[0]["text"] == "Spend:\n\nNo data found."

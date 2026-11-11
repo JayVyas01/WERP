@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from ai_service import gemini
 
 
@@ -49,3 +50,31 @@ def test_client_retries_transient_server_errors_but_not_quota_errors(monkeypatch
     assert retry.attempts == 3
     assert 503 in retry.http_status_codes
     assert 429 not in retry.http_status_codes
+
+
+def quota_error(delay: str) -> gemini.errors.ClientError:
+    return gemini.errors.ClientError(429, {"error": {
+        "code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED",
+        "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay}],
+    }})
+
+
+async def test_short_per_minute_quota_wait_is_retried(monkeypatch):
+    generate = AsyncMock(side_effect=[quota_error("3s"), SimpleNamespace(text="{}")])
+    client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate)))
+    monkeypatch.setattr(gemini, "get_client", lambda: client)
+    sleep = AsyncMock()
+    monkeypatch.setattr(gemini.asyncio, "sleep", sleep)
+
+    assert await gemini.generate_json(["prompt"], max_output_tokens=10) == "{}"
+    sleep.assert_awaited_once_with(3.0)
+
+
+async def test_daily_quota_exhaustion_fails_fast(monkeypatch):
+    generate = AsyncMock(side_effect=quota_error("84831s"))
+    client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate)))
+    monkeypatch.setattr(gemini, "get_client", lambda: client)
+
+    with pytest.raises(gemini.errors.ClientError):
+        await gemini.generate_json(["prompt"], max_output_tokens=10)
+    assert generate.await_count == 1
