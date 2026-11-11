@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -11,7 +12,7 @@ from testcontainers.postgres import PostgresContainer
 @pytest.fixture(scope="module")
 async def db_session():
     with PostgresContainer("postgres:16-alpine") as pg:
-        url = pg.get_connection_url().replace("postgresql://", "postgresql+asyncpg://")
+        url = pg.get_connection_url().replace("+psycopg2", "+asyncpg")
         engine = create_async_engine(url)
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -42,7 +43,7 @@ async def test_create_and_confirm_invoice(db_session: AsyncSession):
     invoice = await inv_repo.create({
         "business_id": biz.id,
         "invoice_number": "SI0039",
-        "invoice_date": "2026-04-14",
+        "invoice_date": date(2026, 4, 14),
         "seller_gstin": "24AGCPD5109M1ZN",
         "buyer_gstin": "24AALFJ3424A1ZW",
         "subtotal": Decimal("71752.50"),
@@ -66,7 +67,7 @@ async def test_find_duplicate(db_session: AsyncSession):
     await inv_repo.create({
         "business_id": biz.id,
         "invoice_number": "DUP001",
-        "invoice_date": "2026-04-14",
+        "invoice_date": date(2026, 4, 14),
         "seller_gstin": "24AGCPD5109M1ZN",
         "buyer_gstin": "24AALFJ3424A1ZW",
         "subtotal": Decimal("1000.00"),

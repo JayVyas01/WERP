@@ -15,7 +15,7 @@ def postgres_container():
 
 @pytest.fixture(scope="session")
 async def test_engine(postgres_container):
-    url = postgres_container.get_connection_url().replace("postgresql://", "postgresql+asyncpg://")
+    url = postgres_container.get_connection_url().replace("+psycopg2", "+asyncpg")
     engine = create_async_engine(url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
