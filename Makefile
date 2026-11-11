@@ -1,23 +1,32 @@
-.PHONY: up down dev test test-integration test-ai lint
+.PHONY: up down logs reset test test-integration lint samples notebook
 
 up:
-	docker compose up -d
+	docker compose up -d --build
 
 down:
 	docker compose down
 
-dev: up
-	@echo "Start AI service:     cd services/ai && uvicorn src.ai_service.main:app --reload --port 8001"
-	@echo "Start backend:        cd services/backend && uvicorn src.backend.main:app --reload --port 8000"
+logs:
+	docker compose logs -f backend ai
 
+# Deletes the local database and stored invoice files.
+reset:
+	docker compose down -v
+
+# Each package runs separately: their tests/ folders share a module name.
 test:
-	pytest shared/tests services/ai/tests/unit services/backend/tests/unit
+	pytest shared/tests -q
+	pytest services/ai/tests -q
+	pytest services/backend/tests/unit -q
 
 test-integration:
-	pytest shared/tests services/ai/tests services/backend/tests/unit services/backend/tests/integration
-
-test-ai:
-	pytest --run-ai services/backend/tests/ai services/ai/tests/ai
+	pytest services/backend/tests/integration -q
 
 lint:
 	ruff check shared services
+
+samples:
+	python scripts/make_sample_invoices.py
+
+notebook:
+	jupyter lab notebooks/werp_testing.ipynb

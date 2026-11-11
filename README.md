@@ -1,228 +1,235 @@
 # WERP — WhatsApp ERP for Indian SMBs
 
-A WhatsApp-first invoice management and ERP system built for Indian small and medium businesses. Send a photo of your GST invoice on WhatsApp — WERP extracts the data, tracks inventory, handles accounting, and answers your business questions in natural language.
+A WhatsApp-first invoice and inventory system for Indian small businesses. Send a GST invoice on
+WhatsApp, as a photo or a PDF. WERP reads every field, asks you to confirm, keeps inventory and
+supplier totals up to date, and answers questions about your business.
 
 No app to install. No training needed. Just WhatsApp.
 
-## How it works
-
 ```
-You photograph an invoice
+You send an invoice (photo or PDF) on WhatsApp
         ↓
-Send it on WhatsApp
+WERP reads it (OCR / PDF text + Gemini) and shows you what it found
         ↓
-WERP extracts every GST field (OCR + AI)
+You tap CONFIRM, EDIT or SKIP
         ↓
-You confirm or correct via chat
+Invoice saved · inventory updated · supplier totals updated
         ↓
-Data flows into inventory, accounting, GST returns
-        ↓
-Ask questions: "How much did I spend on steel last quarter?"
+Ask: "1" (monthly spend), "4" (inventory) or "is mahine kitna kharcha hua"
 ```
 
-## Product phases
+Current status, a file-by-file code map, the architecture and known limitations are in
+**[docs/PROGRESS.md](docs/PROGRESS.md)**.
 
-**Phase 1 — Invoice ingestion (MVP)**
-WhatsApp upload → OCR + Claude AI extraction → GST validation → secure storage → natural language queries → notifications and suggestions.
+---
 
-**Phase 2 — AI accounting and dashboard**
-Double-entry bookkeeping auto-generated from invoices. Web dashboard with GST return prep (GSTR-1, GSTR-3B), P&L, cash flow forecasting, and Tally export.
+## Quick start (Docker)
 
-**Phase 3 — Live auctions**
-Private, invite-only, time-boxed auctions between trusted trading partners. Sellers list products, invite specific buyers, run a 30-minute auction via WhatsApp or web UI.
+**You need:** Docker Desktop, and a Gemini API key from <https://aistudio.google.com/apikey>.
 
-## Project structure
+1. Create your config and add the Gemini key:
 
-```
-werp/
-├── src/
-│   ├── schemas/
-│   │   └── invoice.py            # Pydantic models (Invoice, Party, LineItem, etc.)
-│   ├── extraction/
-│   │   └── prompt.py             # Claude AI extraction prompt and validation
-│   ├── ingestion/
-│   │   ├── webhook.py            # WhatsApp webhook handler
-│   │   ├── ocr.py                # Tesseract OCR wrapper
-│   │   └── pipeline.py           # Extraction orchestration
-│   ├── query/
-│   │   ├── engine.py             # Natural language → SQL
-│   │   └── intent.py             # Intent classification
-│   ├── accounting/               # Phase 2
-│   │   ├── journal.py            # Double-entry auto-generation
-│   │   └── gst_returns.py        # GSTR-1 / GSTR-3B data prep
-│   ├── auction/                  # Phase 3
-│   │   ├── state_machine.py      # Auction lifecycle
-│   │   └── bidding.py            # Bid validation and broadcast
-│   ├── notifications/
-│   │   └── engine.py             # WhatsApp notifications and suggestions
-│   ├── db/
-│   │   ├── connection.py         # PostgreSQL connection with RLS
-│   │   └── models.py             # SQLAlchemy models (mirrors Pydantic schemas)
-│   └── config.py                 # Environment config
-├── migrations/
-│   └── 001_core_schema.sql       # PostgreSQL schema with RLS, CHECK constraints
-├── tests/
-│   ├── test_schemas.py           # Pydantic validation tests
-│   ├── test_extraction.py        # AI extraction accuracy tests
-│   ├── test_ingestion.py         # Webhook and pipeline tests
-│   └── fixtures/
-│       └── sample_invoices/      # Real invoice samples for testing
-├── docs/
-│   └── architecture.md           # Full system architecture document
-├── pyproject.toml
-├── README.md
-└── .env.example
-```
+   ```bash
+   cp .env.example .env
+   ```
 
-## Quick start
+   Then set `GEMINI_API_KEY=` in `.env`. Leave the `WHATSAPP_*` values as they are until you
+   connect real WhatsApp.
 
-### Prerequisites
+2. Build and start everything (Postgres, Redis, storage, AI service, backend):
 
-- Python 3.12+
-- PostgreSQL 16+
-- Redis 7+
-- Tesseract OCR (`apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin`)
+   ```bash
+   make up
+   ```
 
-### Setup
+3. Check it's healthy:
+
+   ```bash
+   curl localhost:8000/health
+   ```
+
+   Expected: `{"status":"ok","service":"backend","checks":{"database":"ok"}}`
+
+| What | Where |
+|---|---|
+| Backend API (WhatsApp webhook, `/dev/simulate`) | http://localhost:8000 — interactive docs at `/docs` |
+| AI service | http://localhost:8001/docs |
+| Stored invoice files | http://localhost:8888/buckets/invoices/ |
+| Postgres | `docker compose exec postgres psql -U postgres werp` |
+
+If a port is already taken on your machine (e.g. another Postgres on 5432), set
+`WERP_POSTGRES_PORT=5433` (or `WERP_REDIS_PORT`, `WERP_S3_PORT`, `WERP_FILER_PORT`) in `.env`.
+
+Other commands: `make logs` (follow logs), `make down` (stop), `make reset` (stop and **delete**
+the local database and stored files).
+
+---
+
+## Using WERP
+
+### What you can send
+
+| You send | WERP replies |
+|---|---|
+| An invoice **photo**, or a **PDF** sent as a document | "Invoice received", then a summary (supplier, number, total, items) with **CONFIRM / EDIT / SKIP** |
+| **CONFIRM** (or YES) | Saves the invoice, adds the items to inventory, updates the supplier's totals |
+| **SKIP** | Discards the pending invoice |
+| **1** | Spend this month |
+| **2** | Top 5 suppliers |
+| **3** | GST liability this quarter |
+| **4** | Current inventory |
+| **5** | Recent invoices |
+| A question in English, Hindi or Hinglish, e.g. *"is mahine kitna kharcha hua"* | The matching answer; questions outside the menu are answered with Gemini-written SQL |
+| The same invoice twice | "This looks like a duplicate" |
+| Any other file type (zip, docx…) | "Please send the invoice as a PDF or a photo" |
+
+Accepted uploads: PDF (digital or scanned, first 5 pages), JPG, PNG, WebP.
+
+### Try it without WhatsApp
+
+`POST /dev/simulate` runs a message through exactly the same pipeline as WhatsApp and returns the
+bot's replies instead of sending them. It's for local use only, enabled by `DEV_ENDPOINTS_ENABLED`.
 
 ```bash
-# Clone
-git clone https://github.com/<your-org>/werp.git
-cd werp
-
-# Install dependencies
-pip install -e ".[dev]"
-
-# Copy env and fill in your keys
-cp .env.example .env
-
-# Run database migrations
-psql $DATABASE_URL -f migrations/001_core_schema.sql
-
-# Start the server
-uvicorn src.main:app --reload --port 8000
+curl -s localhost:8000/dev/simulate -H 'Content-Type: application/json' -d '{"phone": "919900000001", "text": "hello"}'
 ```
 
-### Environment variables
+To upload a file, send it base64-encoded with its type:
+`{"phone": "...", "file_b64": "...", "mime_type": "application/pdf"}`.
 
-```env
-# Database
-DATABASE_URL=postgresql://user:pass@localhost:5432/werp
+### End-to-end test notebook
 
-# Redis
-REDIS_URL=redis://localhost:6379/0
+`notebooks/werp_testing.ipynb` walks through everything with real invoices:
 
-# WhatsApp (Meta Cloud API)
-WHATSAPP_VERIFY_TOKEN=your-verify-token
-WHATSAPP_ACCESS_TOKEN=your-access-token
-WHATSAPP_PHONE_NUMBER_ID=your-phone-number-id
-WHATSAPP_WEBHOOK_SECRET=your-webhook-secret
+- **Part 1 (no WhatsApp):** health, extraction quality, upload → confirm, what's in the database,
+  an automatic inventory check, queries, duplicates, webhook security, stored files.
+- **Part 2 (real WhatsApp):** Meta setup checklist, credential checks, then you message the bot
+  from your phone while the notebook shows what was stored.
 
-# Anthropic
-ANTHROPIC_API_KEY=sk-ant-...
-
-# Storage (S3-compatible)
-S3_BUCKET=werp-invoices
-S3_REGION=ap-south-1
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=...
-
-# Encryption
-ENCRYPTION_MASTER_KEY=...  # 32-byte hex key for PII encryption
+```bash
+pip install -r notebooks/requirements.txt
 ```
 
-## Data model
+```bash
+make notebook
+```
 
-The schema is derived from a real GST e-invoice. Every field maps to an actual invoice field.
+Put your own invoices in `samples/` (git-ignored). `make samples` creates three synthetic ones
+(digital PDF, scanned PDF, photo) along with their expected values.
 
-**Core tables:**
-- `businesses` — tenants, identified by WhatsApp phone number (hashed)
-- `parties` — deduplicated sellers/buyers by GSTIN, with running totals
-- `invoices` — full invoice header: e-invoice IRN, dispatch, supply type, all tax totals
-- `line_items` — per-item breakdown: HSN code, quantity, rate, per-line tax
-- `hsn_summary` — footer cross-check table matching CBIC format
-- `inventory` — auto-updated stock levels with weighted average cost
-- `audit_log` — immutable append-only log of every data operation
+### Connect real WhatsApp
 
-**Security layers:**
-- Row-Level Security (RLS) scopes every query to the authenticated tenant
-- PII fields encrypted with pgcrypto (AES-256)
-- Phone numbers stored as SHA-256 hashes
-- All storage in AWS ap-south-1 (India region)
-- CHECK constraints validate invoice math at the database level
+1. Create a Meta app with the **WhatsApp** product at <https://developers.facebook.com>.
+2. Put its credentials in `.env`:
+   - `WHATSAPP_ACCESS_TOKEN`
+   - `WHATSAPP_PHONE_NUMBER_ID`
+   - `WHATSAPP_WEBHOOK_SECRET` (the app's *App Secret*)
+   - `WHATSAPP_VERIFY_TOKEN` (any string you choose)
 
-## Extraction pipeline
+   Then run `make up` again.
+3. Expose the backend over HTTPS, e.g. `ngrok http 8000`.
+4. In Meta's *WhatsApp → Configuration*, set the webhook to `https://<your-url>/webhook/whatsapp`
+   with your verify token, then subscribe to **messages**.
+5. Add your own number as a test recipient and send the bot a message.
 
-Invoice processing uses a two-pass strategy for accuracy:
+Notebook Part 2 checks each of these steps for you. Set `DEV_ENDPOINTS_ENABLED=false` on any
+server reachable from the internet.
 
-1. **OCR** — Tesseract extracts raw text (no data leaves infrastructure)
-2. **AI extraction** — Claude receives both the image and OCR text, outputs structured JSON matching the Pydantic schema
-3. **Validation** — Three independent layers check the output:
-   - AI self-consistency (image vs OCR cross-reference)
-   - Pydantic `model_validator` checks (math, GSTIN format, supply type vs tax)
-   - PostgreSQL `CHECK` constraints (final wall before data is persisted)
+### Gemini limits
 
-Extractions with confidence below 0.85 are flagged for user confirmation via WhatsApp.
+Each invoice upload and each free-text question is one Gemini request; menu numbers and buttons
+are free. The free tier allows **5 requests per minute and 20 per day per model**. Short
+per-minute limits are waited out automatically. Once the daily limit is used up, uploads reply
+"Processing slow right now" (the `ai` logs show `429 RESOURCE_EXHAUSTED`). Enable billing for
+real use, or switch `GEMINI_MODEL` to another model.
 
-## GST compliance
+---
 
-WERP handles Indian GST invoicing standards:
-- GSTIN validation (format + state code checksum)
-- HSN/SAC code validation against CBIC master list
-- Intra-state (CGST + SGST) vs inter-state (IGST) classification
-- e-Invoice IRN and acknowledgement tracking
-- e-Way bill number storage
-- GSTR-1 and GSTR-3B data preparation (Phase 2)
-- 8-year data retention per CGST Act Section 36
+## Development
+
+### Local Python setup
+
+The services run in Docker, but tests and the notebook run from a local virtualenv (Python 3.12+).
+Tesseract (`brew install tesseract`) is only needed to run the AI service outside Docker.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e "services/ai[dev]" -e "services/backend[dev]"
+pip install --no-deps --force-reinstall -e shared
+```
+
+The last line makes `werp-shared` editable, so changes in `shared/` take effect immediately.
+
+### Tests and lint
+
+```bash
+make test
+```
+
+```bash
+make test-integration
+```
+
+```bash
+make lint
+```
+
+- `make test` runs the unit tests: no network, Gemini mocked.
+- `make test-integration` builds a throwaway Postgres in Docker from `migrations/*.sql`.
+
+The packages are tested separately because their `tests/` folders share a module name.
+
+### Project layout
+
+```
+shared/            werp-shared: invoice schema, service contracts, validators
+services/ai/       AI service — OCR, PDF reading, Gemini extraction/classification/queries
+services/backend/  backend — WhatsApp webhook, pipelines, database, storage
+migrations/        PostgreSQL schema (applied automatically on first `make up`)
+notebooks/         end-to-end test notebook
+scripts/           sample invoice generator
+docs/              PROGRESS.md (status, code map), architecture, original spec and plan
+```
+
+### Configuration
+
+All settings come from environment variables; `.env.example` lists them with comments. The ones
+you'll touch:
+
+| Variable | Purpose |
+|---|---|
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini access and model (default `gemini-3.5-flash`) |
+| `WHATSAPP_*` | Meta Cloud API credentials and webhook secrets |
+| `DEV_ENDPOINTS_ENABLED` | Turns on `/dev/simulate`; never enable in production |
+| `ENCRYPTION_MASTER_KEY` | 64 hex characters, reserved for field-level encryption |
+| `WERP_*_PORT` | Host ports if the defaults clash |
 
 ## Tech stack
 
 | Component | Technology |
 |---|---|
-| Language | Python 3.12, TypeScript (dashboard) |
-| API framework | FastAPI |
-| Database | PostgreSQL 16 (RLS, pgcrypto) |
-| Cache / Queue | Redis + BullMQ |
-| Object storage | AWS S3 (ap-south-1) |
-| OCR | Tesseract (self-hosted) |
-| AI | Claude API (Anthropic) |
-| WhatsApp | Meta Cloud API |
-| Dashboard | React + Vite (Phase 2) |
-| Realtime | Socket.io (Phase 3) |
-| Infrastructure | Docker, AWS ECS |
+| Language / API | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async) |
+| Database | PostgreSQL 16 with CHECK constraints and row-level-security policies |
+| Cache | Redis (WhatsApp message de-duplication) |
+| File storage | S3-compatible: SeaweedFS locally, Supabase Storage in production |
+| OCR / PDF | Tesseract, pypdfium2 |
+| AI | Google Gemini (`google-genai`) |
+| Messaging | Meta WhatsApp Cloud API |
+| Runtime | Docker / Docker Compose |
 
-## Running tests
+## GST handling
 
-```bash
-# All tests
-pytest
+**Built:**
+- GSTIN format validation
+- Intra-state (CGST + SGST) vs inter-state (IGST) detection, enforced by the database
+- Invoice totals checked within ₹1, including cess and round-off
+- Line-item HSN/SAC codes must be 4–8 digits
+- e-Invoice IRN and e-Way bill columns in the schema
 
-# With coverage
-pytest --cov=src --cov-report=term-missing
-
-# Only schema validation tests
-pytest tests/test_schemas.py -v
-
-# Only extraction tests (requires ANTHROPIC_API_KEY)
-pytest tests/test_extraction.py -v --run-ai
-```
-
-## Contributing
-
-1. Fork the repo
-2. Create a feature branch (`git checkout -b feat/inventory-alerts`)
-3. Write tests for new functionality
-4. Ensure `pytest` and `ruff check` pass
-5. Submit a pull request
-
-### Code standards
-
-- Type hints on all function signatures
-- Docstrings on all public functions
-- `ruff` for linting and formatting
-- No raw SQL strings in application code — use parameterized queries
-- All PII must go through the encryption layer, never stored in plaintext
-- Every new table needs an RLS policy
+**Planned:**
+- GSTIN check-digit verification
+- HSN validation against the CBIC master list
+- GSTR-1 / GSTR-3B preparation and Tally export (Phase 2)
 
 ## License
 
