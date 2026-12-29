@@ -140,8 +140,12 @@ server reachable from the internet.
 Each invoice upload and each free-text question is one Gemini request; menu numbers and buttons
 are free. The free tier allows **5 requests per minute and 20 per day per model**. Short
 per-minute limits are waited out automatically. Once the daily limit is used up, uploads reply
-"Processing slow right now" (the `ai` logs show `429 RESOURCE_EXHAUSTED`). Enable billing for
-real use, or switch `GEMINI_MODEL` to another model.
+"Processing slow right now" (the `ai` logs show `429 RESOURCE_EXHAUSTED`).
+
+When a model is overloaded (`503 UNAVAILABLE`), too slow (`504 DEADLINE_EXCEEDED`) or out of
+quota, the request moves on to the next model in `GEMINI_FALLBACK_MODELS`
+(default `gemini-2.5-flash,gemini-3.6-flash`). Each model has its own free quota, so the chain
+also raises the daily limit. Enable billing for real use.
 
 ---
 
@@ -198,7 +202,7 @@ you'll touch:
 
 | Variable | Purpose |
 |---|---|
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini access and model (default `gemini-3.5-flash`) |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS` | Gemini access, main model (default `gemini-3.5-flash`) and models to fall back to |
 | `WHATSAPP_*` | Meta Cloud API credentials and webhook secrets |
 | `DEV_ENDPOINTS_ENABLED` | Turns on `/dev/simulate`; never enable in production |
 | `ENCRYPTION_MASTER_KEY` | 64 hex characters, reserved for field-level encryption |

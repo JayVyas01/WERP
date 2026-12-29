@@ -38,7 +38,8 @@ found two bugs that were fixed: menu-query SQL parameters and line items not bei
 - **Gemini.** Moved from the end-of-life `google-generativeai` to `google-genai`. All calls go
   through `gemini.py`: JSON output with the invoice schema enforced, thinking disabled, retries on
   server errors, and a wait-and-retry on short per-minute quota limits. The default model is
-  `gemini-3.5-flash`: 1.5 is retired and 2.5 is closed to new users.
+  `gemini-3.5-flash` (1.5 is retired). If it is overloaded (503), too slow (504) or out of quota
+  (429), the call falls back to `gemini-2.5-flash`, then `gemini-3.6-flash`.
 - **Bugs found by running for real** (all fixed, all now covered by tests):
   - The extraction prompt referenced a JSON schema that was never sent, so real Gemini
     responses never validated.
@@ -102,8 +103,8 @@ row is scoped to that `business_id`. Uploaded invoices are stored as
 | `ai_service/ocr.py` | `extract_text()`: PDF text layer → else render pages + Tesseract; billing-software detection |
 | `ai_service/classify.py` | `POST /classify`: rules for commands and menu numbers, Gemini for everything else (multilingual) |
 | `ai_service/query.py` | `POST /query`: 5 menu queries (by number or phrase), else Gemini-generated SQL + safety check |
-| `ai_service/gemini.py` | The only place that calls Gemini: JSON mode, schema, timeouts, retries, quota waits |
-| `ai_service/config.py` | `GEMINI_API_KEY`, `GEMINI_MODEL`, token limits |
+| `ai_service/gemini.py` | The only place that calls Gemini: JSON mode, schema, timeouts, retries, quota waits, model fallback |
+| `ai_service/config.py` | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, token limits |
 | `Dockerfile` | Python 3.12 + Tesseract |
 
 ### `services/backend/` — backend (FastAPI, port 8000)
@@ -148,7 +149,7 @@ row is scoped to that `business_id`. Uploaded invoices are stored as
 | **PostgreSQL 16** | All business data | `postgres` container, port 5432 | Supabase Postgres | `DATABASE_URL` |
 | **Redis 7** | Remembering processed WhatsApp message IDs (24 h) | `redis` container, port 6379 | Upstash Redis | `REDIS_URL` |
 | **S3-compatible storage** | Original invoice files | SeaweedFS, S3 API on 8333, file browser on 8888 | Supabase Storage | `STORAGE_*` |
-| **Google Gemini API** | Reading invoices, classifying messages, writing SQL for free-text questions | Your API key | Same, paid tier recommended | `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| **Google Gemini API** | Reading invoices, classifying messages, writing SQL for free-text questions | Your API key | Same, paid tier recommended | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS` |
 | **Tesseract OCR** | Text from photos and scanned PDFs | Installed in the AI image | Same | — |
 | **pypdfium2** | Reading PDF text layers and rendering PDF pages | Python package | Same | — |
 | **Meta WhatsApp Cloud API** | Receiving messages and media, sending replies | Needs a public URL (e.g. ngrok) | Same | `WHATSAPP_*` |
@@ -181,7 +182,7 @@ Ordered roughly by how much they matter before real users.
 ## Next steps
 
 1. **Decide how to land `dev`**: merge into `main` or open a pull request.
-2. **Enable Gemini billing**, or set `GEMINI_MODEL` to a model with free quota left.
+2. **Enable Gemini billing**, or list models with free quota left in `GEMINI_FALLBACK_MODELS`.
 3. **Test with real invoices**: notebook Part 1 with your files in `samples/`, then Part 2 on
    WhatsApp.
 4. **Before onboarding a second business:** fix limitations 1–3.
