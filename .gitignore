@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# invoices dropped in for testing (may contain real business data)
+samples/*
+!samples/README.md
+
+# notebook checkpoints
+.ipynb_checkpoints/
